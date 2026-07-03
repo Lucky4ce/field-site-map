@@ -390,6 +390,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
     <button data-scope="view">This map view</button>
   </div>
   <div class="tap-row" id="optLabels" style="padding:6px 2px 6px"><span>Plan labels (names)</span><span class="tap-sw"></span></div>
+  <div class="tap-row" id="optPinMaps" style="padding:6px 2px 6px"><span>Per-pin map in log</span><span class="tap-sw"></span></div>
   <div style="padding:5px 2px 2px;font-size:11.5px;color:var(--dim)">Pin size on plan</div>
   <div class="seg" id="pinSizeSeg" style="padding:0 0 8px">
     <button data-ps="8">S</button>
@@ -2929,6 +2930,13 @@ $("#optLabels").addEventListener("click", () => {
   localStorage.setItem("fsm:reportLabels", reportLabels ? "1" : "0");
   $("#optLabels").classList.toggle("on", reportLabels);
 });
+// per-pin isolated aerial in the photo log (default ON) — persisted option
+let reportPinMaps = localStorage.getItem("fsm:reportPinMaps") !== "0";
+$("#optPinMaps").addEventListener("click", () => {
+  reportPinMaps = !reportPinMaps;
+  localStorage.setItem("fsm:reportPinMaps", reportPinMaps ? "1" : "0");
+  $("#optPinMaps").classList.toggle("on", reportPinMaps);
+});
 let exportPinSize = 13;
 document.querySelectorAll("#pinSizeSeg button").forEach(b =>
   b.addEventListener("click", () => {
@@ -2938,6 +2946,7 @@ document.querySelectorAll("#pinSizeSeg button").forEach(b =>
 function renderFileMenu(){       // reflect current settings when the menu opens
   $("#expScope").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.scope === exportScope));
   $("#optLabels").classList.toggle("on", reportLabels);
+  $("#optPinMaps").classList.toggle("on", reportPinMaps);
   document.querySelectorAll("#pinSizeSeg button").forEach(x => x.classList.toggle("on", +x.dataset.ps === exportPinSize));
   updateExpHint();
 }
@@ -3268,7 +3277,8 @@ async function captureMapImage(bounds, items, sections, CW, CH, opts){
     ctx.beginPath(); ctx.arc(l.x, l.y, exportPinSize, 0, 2 * Math.PI);
     ctx.fillStyle = "#e23b3b"; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = "#fff"; ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(exportPinSize * 1.15)}px sans-serif`;
-    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(l.i + 1), l.x, l.y + 1);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(opts.label != null ? opts.label : l.i + 1), l.x, l.y + 1);
   });
   const halo = (txt, x, y) => { ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.strokeText(txt, x, y);
     ctx.fillStyle = "#111"; ctx.fillText(txt, x, y); };
@@ -3306,14 +3316,25 @@ async function exportReport(){
   const head = REPORT.logo
     ? `<img class="logo" src="${REPORT.logo}" alt="">`
     : (REPORT.company ? `<div class="company">${esc(REPORT.company)}</div>` : "");
-  const log = items.map((it, i) =>
-    `<div class="item"><div class="num">${i + 1}</div>` +
-    `<div class="ibody"><div class="note">${esc(it.p.note)}</div>` +
-    `<div class="meta">${esc(it.p.ts)}</div>` +
-    `<div class="photos">` +
-    (it.photos.length ? it.photos.map(s => `<img class="photo" src="${s}" alt="">`).join("")
-                      : `<div class="photo nophoto">No photo</div>`) +
-    `</div></div></div>`).join("");
+  if (reportPinMaps && items.length) toast("Building per-pin location maps…", 3000);
+  let log = "";
+  for (let i = 0; i < items.length; i++){
+    const it = items[i];
+    let loc = "";
+    if (reportPinMaps){                                 // small isolated aerial (with service layers) for this one pin
+      try {
+        const c = L.latLng(it.p.lat, it.p.lng);
+        const mm = await captureMapImage(c.toBounds(120), [it], [], 480, 360, { zoom: 19, center: c, label: i + 1 });
+        if (mm) loc = `<img class="locmap" src="${mm}" alt="location">`;
+      } catch (e) {}
+    }
+    const photoImgs = it.photos.map(s => `<img class="photo" src="${s}" alt="">`).join("");
+    const cells = (loc + photoImgs) || `<div class="photo nophoto">No photo</div>`;
+    log += `<div class="item"><div class="num">${i + 1}</div>` +
+      `<div class="ibody"><div class="note">${esc(it.p.note)}</div>` +
+      `<div class="meta">${esc(it.p.ts)}</div>` +
+      `<div class="photos">${cells}</div></div></div>`;
+  }
   const secBlock = sSecs.length
     ? `<h2>Measured items</h2><table class="sec"><thead><tr><th>Name</th><th>Type</th><th>Value</th></tr></thead><tbody>` +
       sSecs.map(s => `<tr><td>${esc(s.name)}</td><td>${s.type === "area" ? "Area" : "Line"}</td><td>${secVal(s)}</td></tr>`).join("") +
@@ -3370,6 +3391,7 @@ h2{font-size:14px;margin:20px 22px 8px;padding-bottom:5px;border-bottom:2px soli
 .meta{font-size:12px;color:#5b6470;margin-bottom:8px}
 .photos{display:flex;flex-wrap:wrap;gap:8px}
 .photo{width:64mm;height:48mm;object-fit:cover;border-radius:6px;border:1px solid #d7dbe0;background:#f0f1f3}
+.locmap{width:52mm;height:39mm;object-fit:cover;border-radius:6px;border:2px solid #e23b3b;background:#f0f1f3}
 .nophoto{display:flex;align-items:center;justify-content:center;color:#9aa4b0;font-size:12px}
 table.sec{width:calc(100% - 44px);margin:0 22px;border-collapse:collapse;font-size:12.5px}
 table.sec th,table.sec td{text-align:left;padding:7px 10px;border-bottom:1px solid #e6e9ec}
