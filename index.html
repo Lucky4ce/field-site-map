@@ -399,6 +399,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   </div>
   <div id="expHint" style="font-size:11.5px;color:var(--dim);padding:2px 2px 10px"></div>
   <button class="btn accent" id="btnReport">PDF site report</button>
+  <button class="btn" id="btnReportHtml">Report as web page (.html)</button>
   <button class="btn" id="btnExportJson">Pins + measurements (.json)</button>
   <button class="btn" id="btnExport">Data — CSV + KML + photos (zip)</button>
 </div>
@@ -1288,7 +1289,7 @@ $("#btnImport").addEventListener("click", e => {
 });
 $("#btnImport2").addEventListener("click", () => $("#fileInput").click());
 // close the Files menu after any action button; close on outside click / map tap
-["btnImport2", "btnSaveJob", "btnReport", "btnExportJson", "btnExport"].forEach(id =>
+["btnImport2", "btnSaveJob", "btnReport", "btnReportHtml", "btnExportJson", "btnExport"].forEach(id =>
   $("#" + id).addEventListener("click", () => $("#fileMenu").classList.remove("show")));
 document.addEventListener("click", e => {
   if (!e.target.closest("#fileMenu") && !e.target.closest("#btnImport")) $("#fileMenu").classList.remove("show");
@@ -3295,7 +3296,8 @@ async function captureMapImage(bounds, items, sections, CW, CH, opts){
   ctx.restore();
   try { return canvas.toDataURL("image/jpeg", 0.85); } catch (e) { return null; }
 }
-async function exportReport(){
+async function exportReport(mode){
+  const isHtml = mode === "html";            // "html" → download self-contained file; else open for print/PDF
   const { pins: sPins, sections: sSecs } = scopedData();
   if (!sPins.length && !sSecs.length){
     toast(exportScope === "view" ? "Nothing in this map view — pan to where your pins are"
@@ -3414,13 +3416,26 @@ table.sec th{background:#f4f5f7;text-transform:uppercase;font-size:11px;letter-s
     `<footer class="rpt-foot">${[REPORT.company, "Field Site Map", stamp].filter(Boolean).map(esc).join(" · ")}</footer>` +
     `<div id="lb"><button id="lbx" onclick="closeLB()">✕ Close</button><img id="lbimg" alt=""></div>` +
     `<script>function openLB(s){var b=document.getElementById('lb');document.getElementById('lbimg').src=s;b.style.display='block';b.scrollTop=0;document.body.style.overflow='hidden';}function closeLB(){document.getElementById('lb').style.display='none';document.body.style.overflow='';}document.addEventListener('keydown',function(e){if(e.key==='Escape')closeLB();});<\/script>` +
-    `<script>window.addEventListener('load',function(){setTimeout(function(){try{window.print()}catch(e){}},500)});<\/script>` +
+    (isHtml ? "" : `<script>window.addEventListener('load',function(){setTimeout(function(){try{window.print()}catch(e){}},500)});<\/script>`) +
     `</body></html>`;
+  if (isHtml){                                // download a single self-contained .html anyone can open
+    const name = new Date().toISOString().slice(0, 10) + "_" +
+      (activeName().replace(/[^\w\-]+/g, "-") || "job") +
+      (exportScope === "view" ? "_view" : "") + "_report.html";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([doc], { type: "text/html" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+    toast("Saved " + name + " — opens in any browser");
+    return;
+  }
   const w = window.open("", "_blank");
   if (!w){ toast("Allow pop-ups for this site to generate the report"); return; }
   w.document.open(); w.document.write(doc); w.document.close();
 }
-$("#btnReport").addEventListener("click", exportReport);
+$("#btnReport").addEventListener("click", () => exportReport("print"));
+$("#btnReportHtml").addEventListener("click", () => exportReport("html"));
 
 /* ---------- GPS locate ---------- */
 function gpsErrText(code){
